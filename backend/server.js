@@ -152,6 +152,8 @@ app.post('/api/emergencies', authenticateToken, async (req, res) => {
 
         const driver_id = nearestDriver ? nearestDriver.driver_id : null;
         const hospital_id = nearestHospitals.length > 0 ? nearestHospitals[0].hospital_id : null;
+        const hospital_lat = nearestHospitals.length > 0 ? nearestHospitals[0].lat : null;
+        const hospital_lng = nearestHospitals.length > 0 ? nearestHospitals[0].lng : null;
 
         const [result] = await pool.query(
             'INSERT INTO emergencies (user_id, type, lat, lng, status, driver_id, hospital_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -161,7 +163,7 @@ app.post('/api/emergencies', authenticateToken, async (req, res) => {
         
         if (driver_id) {
             // Notify the assigned driver
-            io.emit(`driver_${driver_id}_new_emergency`, { id: emergencyId, user_id, type, lat, lng, status: 'assigned' });
+            io.emit(`driver_${driver_id}_new_emergency`, { id: emergencyId, user_id, type, lat, lng, status: 'assigned', hospital_lat, hospital_lng });
             // Update driver status to on_duty
             await pool.query('UPDATE driver_status SET status = "on_duty" WHERE driver_id = ?', [driver_id]);
         }
@@ -212,6 +214,41 @@ app.post('/api/driver/status', authenticateToken, async (req, res) => {
             [status, lat, lng, driver_id]
         );
         io.emit('driver_status_changed', { driver_id, status, lat, lng });
+        res.json({ success: true });
+    } catch (error) {
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// Driver Active Emergency
+app.get('/api/driver/active-emergency', authenticateToken, async (req, res) => {
+    try {
+        const driver_id = req.user.id;
+        const [rows] = await pool.query(`
+            SELECT e.*, h.lat as hospital_lat, h.lng as hospital_lng 
+            FROM emergencies e 
+            LEFT JOIN hospital_inventory h ON e.hospital_id = h.hospital_id
+            WHERE e.driver_id = ? AND e.status IN ('assigned', 'picked_up') 
+            ORDER BY e.created_at DESC LIMIT 1`, 
+            [driver_id]
+        );
+        res.json(rows[0] || null);
+    } catch (error) {
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// Update Emergency Status
+app.post('/api/driver/emergency/:id/status', authenticateToken, async (req, res) => {
+    try {
+        const driver_id = req.user.id;
+        const { id } = req.params;
+        const { status } = req.body;
+        await pool.query('UPDATE emergencies SET status = ? WHERE id = ? AND driver_id = ?', [status, id, driver_id]);
+        
+        if (status === 'dropped_off') {
+            await pool.query('UPDATE driver_status SET status = "available" WHERE driver_id = ?', [driver_id]);
+        }
         res.json({ success: true });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
@@ -288,6 +325,39 @@ app.get('/api/hospital/history', authenticateToken, async (req, res) => {
         );
         res.json(rows);
     } catch (error) {
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+app.post('/api/hospital/admit/:emergencyId', authenticateToken, async (req, res) => {
+    try {
+        const hospital_id = req.user.id;
+        const { emergencyId } = req.params;
+        
+        // Update emergency status and assign THIS hospital as the final destination
+        await pool.query('UPDATE emergencies SET status = "admitted", hospital_id = ? WHERE id = ?', [hospital_id, emergencyId]);
+        
+        // Update beds
+        await pool.query('UPDATE hospital_inventory SET available_beds = available_beds - 1 WHERE hospital_id = ? AND available_beds > 0', [hospital_id]);
+        
+        // Notify the assigned driver about the hospital assignment/change
+        const [emergencies] = await pool.query('SELECT driver_id FROM emergencies WHERE id = ?', [emergencyId]);
+        const [hospitals] = await pool.query('SELECT lat, lng FROM hospital_inventory WHERE hospital_id = ?', [hospital_id]);
+        
+        if (emergencies[0]?.driver_id) {
+            io.emit(`driver_${emergencies[0].driver_id}_hospital_update`, {
+                hospital_id,
+                hospital_lat: hospitals[0].lat,
+                hospital_lng: hospitals[0].lng
+            });
+        }
+        
+        io.emit('hospital_inventory_update', { hospital_id });
+        io.emit('admin_emergency_update');
+        
+        res.json({ success: true });
+    } catch (error) {
+        console.error(error);
         res.status(500).json({ error: 'Server error' });
     }
 });

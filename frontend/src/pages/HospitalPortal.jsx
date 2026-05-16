@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import axios from 'axios';
 import { Bed, Activity, UserPlus, CheckCircle, XCircle, Bell, History, LogOut, MapPin, Save } from 'lucide-react';
 
-const API = 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const socket = io(API, { autoConnect: false });
 
 const HospitalPortal = () => {
@@ -23,40 +23,43 @@ const HospitalPortal = () => {
       });
       setBeds(res.data);
       setNewTotalCapacity(res.data.total_beds);
+
+      // Auto-update location using the fresh available_beds data
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(async (position) => {
+          const { latitude, longitude } = position.coords;
+          try {
+            await axios.post(`${API}/api/hospital/beds`, {
+              available_beds: res.data.available_beds,
+              lat: latitude,
+              lng: longitude
+            }, {
+              headers: { Authorization: `Bearer ${token}` }
+            });
+          } catch (err) {
+            console.error('Failed to update location automatically:', err);
+          }
+        });
+      }
     } catch (err) {
       console.error('Failed to fetch inventory:', err);
     }
   };
 
-  // Fetch patient history
+  // Fetch patient history and populate intake requests
   const fetchHistory = async () => {
     try {
       const res = await axios.get(`${API}/api/hospital/history`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setPatientHistory(res.data);
+
+      const activeIntakes = res.data.filter(r => 
+        ['pending', 'assigned', 'picked_up', 'dropped_off'].includes(r.status)
+      );
+      setIntakeRequests(activeIntakes);
     } catch (err) {
       console.error('Failed to fetch history:', err);
-    }
-  };
-
-  // Automatically update location
-  const updateLocationAuto = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(async (position) => {
-        const { latitude, longitude } = position.coords;
-        try {
-          await axios.post(`${API}/api/hospital/beds`, {
-            available_beds: beds.available_beds,
-            lat: latitude,
-            lng: longitude
-          }, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-        } catch (err) {
-          console.error('Failed to update location automatically:', err);
-        }
-      });
     }
   };
 
@@ -64,9 +67,6 @@ const HospitalPortal = () => {
     socket.connect();
     fetchInventory();
     fetchHistory();
-    
-    // Auto-update location once on load
-    setTimeout(updateLocationAuto, 2000);
 
     // Listen for incoming intake requests in real-time
     const handler = (data) => {
@@ -132,12 +132,15 @@ const HospitalPortal = () => {
   };
 
   const admitPatient = async (requestId) => {
-    // Currently, admitting just decrements available beds manually or via backend
-    // Let's assume we want to track 'admitted' status too.
-    // For now, we'll just discharge later.
-    await updateBeds(-1);
-    setIntakeRequests(prev => prev.filter(r => r.id !== requestId));
-    fetchHistory(); 
+    try {
+      await axios.post(`${API}/api/hospital/admit/${requestId}`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      fetchHistory(); 
+      fetchInventory();
+    } catch (err) {
+      console.error('Failed to admit patient:', err);
+    }
   };
 
   const occupancyRate = beds.total_beds > 0 ? ((beds.total_beds - beds.available_beds) / beds.total_beds * 100).toFixed(0) : 0;
@@ -146,10 +149,18 @@ const HospitalPortal = () => {
     <div className="animate-fade-in">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
         <h2>Hospital Management</h2>
-        <span style={{ fontSize: '1.1rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {user.name}
-          <span className="badge badge-success">Online</span>
-        </span>
+        <div style={{ textAlign: 'right' }}>
+          <span style={{ fontSize: '1.1rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-end' }}>
+            {user.name}
+            <span className="badge badge-success">Online</span>
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '5px', color: 'var(--text-secondary)', fontSize: '0.85rem', justifyContent: 'flex-end' }}>
+            {beds.lat && <span><MapPin size={14} /> {Number(beds.lat).toFixed(4)}, {Number(beds.lng).toFixed(4)}</span>}
+            <button className="btn btn-outline" style={{ padding: '2px 8px', fontSize: '0.7rem' }} onClick={fetchInventory}>
+              Update GPS
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="grid-3" style={{ marginBottom: '24px' }}>

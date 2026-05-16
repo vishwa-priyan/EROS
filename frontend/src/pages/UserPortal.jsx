@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import axios from 'axios';
 import { MapPin, AlertTriangle, Clock, Navigation, CheckCircle2, History } from 'lucide-react';
 
-const API = 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const socket = io(API, { autoConnect: false });
 
 const UserPortal = () => {

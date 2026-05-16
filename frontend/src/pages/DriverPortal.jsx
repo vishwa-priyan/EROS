@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import axios from 'axios';
 import { Power, MapPin, CheckCircle, Navigation } from 'lucide-react';
 
-const API = 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const socket = io(API, { autoConnect: false });
 
 const DriverPortal = () => {
@@ -26,6 +26,21 @@ const DriverPortal = () => {
     }
   };
 
+  // Fetch active emergency
+  const fetchActiveEmergency = async () => {
+    try {
+      const res = await axios.get(`${API}/api/driver/active-emergency`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.data) {
+        setActiveDispatch(res.data);
+        setDriverStatus('on_duty');
+      }
+    } catch (err) {
+      console.error('Failed to fetch active emergency:', err);
+    }
+  };
+
   useEffect(() => {
     // Get real location
     if (navigator.geolocation) {
@@ -37,6 +52,7 @@ const DriverPortal = () => {
 
     socket.connect();
     fetchTrips();
+    fetchActiveEmergency();
 
     // Listen for new emergency assignments
     const handler = (data) => {
@@ -45,8 +61,15 @@ const DriverPortal = () => {
     };
     socket.on(`driver_${user.id}_new_emergency`, handler);
 
+    // Listen for hospital updates (when a hospital admits the patient)
+    const hospitalHandler = (data) => {
+      setActiveDispatch(prev => prev ? { ...prev, ...data } : null);
+    };
+    socket.on(`driver_${user.id}_hospital_update`, hospitalHandler);
+
     return () => {
       socket.off(`driver_${user.id}_new_emergency`, handler);
+      socket.off(`driver_${user.id}_hospital_update`, hospitalHandler);
       socket.disconnect();
     };
   }, []);
@@ -74,10 +97,30 @@ const DriverPortal = () => {
     }
   };
 
-  const handleResolve = async () => {
-    setActiveDispatch(null);
-    await updateStatus('available');
-    fetchTrips();
+  const handleUpdateEmergencyStatus = async (status) => {
+    try {
+      await axios.post(`${API}/api/driver/emergency/${activeDispatch.id}/status`, { status }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (status === 'dropped_off') {
+        setActiveDispatch(null);
+        await updateStatus('available');
+        fetchTrips();
+      } else {
+        setActiveDispatch({ ...activeDispatch, status });
+      }
+    } catch (err) {
+      console.error('Failed to update emergency status:', err);
+    }
+  };
+
+  const refreshLocation = () => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => console.log('Failed to fetch location')
+      );
+    }
   };
 
   // Send location updates periodically
@@ -108,9 +151,14 @@ const DriverPortal = () => {
           <p style={{ margin: '10px 0', fontSize: '0.9rem' }}>
             Welcome, <strong>{user.name}</strong> — ID #{user.id}
           </p>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-            <MapPin size={14} style={{ verticalAlign: 'middle' }} /> {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
-          </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '5px' }}>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>
+              <MapPin size={14} style={{ verticalAlign: 'middle' }} /> {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
+            </p>
+            <button className="btn btn-outline" style={{ padding: '2px 8px', fontSize: '0.7rem' }} onClick={refreshLocation}>
+              Update GPS
+            </button>
+          </div>
           
           <div style={{ marginTop: '24px', display: 'flex', gap: '15px' }}>
             <button 
@@ -129,16 +177,25 @@ const DriverPortal = () => {
         {activeDispatch ? (
           <div className="glass-panel" style={{ border: '1px solid var(--warning)', position: 'relative', overflow: 'hidden' }}>
             <div style={{ position: 'absolute', top: 0, left: 0, width: '4px', height: '100%', background: 'var(--warning)' }}></div>
-            <h3 style={{ color: 'var(--warning)' }}>🚨 New Emergency Assigned!</h3>
+            <h3 style={{ color: 'var(--warning)' }}>🚨 {activeDispatch.status === 'assigned' ? 'New Emergency Assigned!' : 'Emergency in Progress'}</h3>
             <div style={{ marginTop: '15px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <p><strong>Emergency ID:</strong> #{activeDispatch.id}</p>
               <p><strong>Type:</strong> {activeDispatch.type}</p>
-              <p><strong>Location:</strong> {activeDispatch.lat?.toFixed(4)}, {activeDispatch.lng?.toFixed(4)}</p>
+              <p><strong>Patient Location:</strong> {activeDispatch.lat ? Number(activeDispatch.lat).toFixed(4) : 'N/A'}, {activeDispatch.lng ? Number(activeDispatch.lng).toFixed(4) : 'N/A'}</p>
+              {activeDispatch.hospital_lat && (
+                <p><strong>Hospital Location:</strong> {Number(activeDispatch.hospital_lat).toFixed(4)}, {Number(activeDispatch.hospital_lng).toFixed(4)}</p>
+              )}
             </div>
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-              <button className="btn btn-primary" style={{ flex: 1, background: 'var(--success)' }} onClick={handleResolve}>
-                <CheckCircle size={20} /> Mark Resolved
-              </button>
+              {activeDispatch.status === 'assigned' ? (
+                <button className="btn btn-primary" style={{ flex: 1, background: 'var(--success)' }} onClick={() => handleUpdateEmergencyStatus('picked_up')}>
+                  <CheckCircle size={20} /> Pick Up Patient
+                </button>
+              ) : (
+                <button className="btn btn-primary" style={{ flex: 1, background: 'var(--success)' }} onClick={() => handleUpdateEmergencyStatus('dropped_off')}>
+                  <CheckCircle size={20} /> Drop at Hospital
+                </button>
+              )}
               <button className="btn btn-outline" style={{ flex: 1 }}>
                 <Navigation size={20} /> Navigate
               </button>

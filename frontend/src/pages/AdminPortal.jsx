@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import axios from 'axios';
-import { BarChart, Users, AlertOctagon, Activity, Settings, FileText, Plus, Ambulance, Building2, UserPlus, X, Eye, EyeOff } from 'lucide-react';
+import { BarChart, Users, AlertOctagon, Activity, Settings, FileText, Plus, Ambulance, Building2, UserPlus, X, Eye, EyeOff, MapPin } from 'lucide-react';
 
-const API = 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const socket = io(API, { autoConnect: false });
 
 const AdminPortal = () => {
@@ -17,8 +17,28 @@ const AdminPortal = () => {
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const token = localStorage.getItem('token');
+
+  const getCurrentLocation = (type) => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          if (type === 'driver') {
+            setDriverForm(prev => ({ ...prev, lat: latitude.toFixed(6), lng: longitude.toFixed(6) }));
+          } else {
+            setHospitalForm(prev => ({ ...prev, lat: latitude.toFixed(6), lng: longitude.toFixed(6) }));
+          }
+        },
+        (err) => {
+          setFormError('Failed to fetch location. Please ensure location access is enabled.');
+        }
+      );
+    } else {
+      setFormError('Geolocation is not supported by your browser.');
+    }
+  };
 
   const fetchStats = async () => {
     try {
@@ -233,6 +253,9 @@ const AdminPortal = () => {
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <input className="input-field" type="number" step="any" placeholder="Latitude" value={driverForm.lat} onChange={e => setDriverForm({...driverForm, lat: e.target.value})} />
                   <input className="input-field" type="number" step="any" placeholder="Longitude" value={driverForm.lng} onChange={e => setDriverForm({...driverForm, lng: e.target.value})} />
+                  <button type="button" className="btn btn-outline" style={{ padding: '0 12px' }} title="Fetch Current Location" onClick={() => getCurrentLocation('driver')}>
+                    <MapPin size={18} />
+                  </button>
                 </div>
                 <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
                   <UserPlus size={18} /> Add Driver
@@ -275,6 +298,9 @@ const AdminPortal = () => {
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <input className="input-field" type="number" step="any" placeholder="Latitude" value={hospitalForm.lat} onChange={e => setHospitalForm({...hospitalForm, lat: e.target.value})} />
                   <input className="input-field" type="number" step="any" placeholder="Longitude" value={hospitalForm.lng} onChange={e => setHospitalForm({...hospitalForm, lng: e.target.value})} />
+                  <button type="button" className="btn btn-outline" style={{ padding: '0 12px' }} title="Fetch Current Location" onClick={() => getCurrentLocation('hospital')}>
+                    <MapPin size={18} />
+                  </button>
                 </div>
                 <input className="input-field" type="number" placeholder="Total Beds" value={hospitalForm.total_beds} onChange={e => setHospitalForm({...hospitalForm, total_beds: e.target.value})} required />
                 <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>

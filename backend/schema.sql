@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS emergencies (
     type VARCHAR(255) NOT NULL,
     lat DECIMAL(10, 8),
     lng DECIMAL(11, 8),
-    status ENUM('pending', 'assigned', 'resolved') DEFAULT 'pending',
+    status ENUM('pending', 'assigned', 'picked_up', 'dropped_off', 'admitted', 'resolved') DEFAULT 'pending',
     driver_id INT,
     hospital_id INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
