@@ -6,12 +6,18 @@ import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import pool from './db.js';
+import fs from 'fs';
+import path from 'path';
 
 dotenv.config();
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+// serve uploaded images
+const uploadsDir = path.join(process.cwd(), 'uploads');
+if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+app.use('/uploads', express.static(uploadsDir));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -128,7 +134,7 @@ function getDistance(lat1, lon1, lat2, lon2) {
 // 1. User Requests Emergency
 app.post('/api/emergencies', authenticateToken, async (req, res) => {
     try {
-        const { type, lat, lng } = req.body;
+        const { type, lat, lng, image_data, image_url } = req.body;
         const user_id = req.user.id;
         
         // Find nearest available driver
@@ -155,9 +161,10 @@ app.post('/api/emergencies', authenticateToken, async (req, res) => {
         const hospital_lat = nearestHospitals.length > 0 ? nearestHospitals[0].lat : null;
         const hospital_lng = nearestHospitals.length > 0 ? nearestHospitals[0].lng : null;
 
+        const imageToStore = image_url || image_data || null;
         const [result] = await pool.query(
-            'INSERT INTO emergencies (user_id, type, lat, lng, status, driver_id, hospital_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [user_id, type, lat, lng, driver_id ? 'assigned' : 'pending', driver_id, hospital_id]
+            'INSERT INTO emergencies (user_id, type, lat, lng, status, driver_id, hospital_id, emergency_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [user_id, type, lat, lng, driver_id ? 'assigned' : 'pending', driver_id, hospital_id, imageToStore]
         );
         const emergencyId = result.insertId;
         
@@ -182,6 +189,30 @@ app.post('/api/emergencies', authenticateToken, async (req, res) => {
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// Temp image upload endpoint (accepts base64 data URL and writes file to /uploads)
+app.post('/api/uploads/temp-image', authenticateToken, async (req, res) => {
+    try {
+        const { image_data } = req.body;
+        if (!image_data) return res.status(400).json({ error: 'No image_data provided' });
+
+        // image_data expected as data:<mime>;base64,<data>
+        const matches = image_data.match(/^data:(.+);base64,(.+)$/);
+        if (!matches) return res.status(400).json({ error: 'Invalid image_data format' });
+        const mime = matches[1];
+        const b64 = matches[2];
+        const ext = mime.split('/')[1] || 'jpg';
+        const filename = `${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+        const filePath = path.join(uploadsDir, filename);
+        fs.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+
+        const url = `${req.protocol}://${req.get('host')}/uploads/${filename}`;
+        res.json({ success: true, url });
+    } catch (err) {
+        console.error('Upload failed', err);
+        res.status(500).json({ error: 'Upload failed' });
     }
 });
 

@@ -14,6 +14,8 @@ const UserPortal = () => {
   const [location, setLocation] = useState({ lat: 40.7128, lng: -74.006 });
   const [emergencyId, setEmergencyId] = useState(null);
   const [driverLocation, setDriverLocation] = useState(null);
+  const [emergencyImage, setEmergencyImage] = useState(null);
+  const [emergencyImagePreview, setEmergencyImagePreview] = useState(null);
   const [pastTrips, setPastTrips] = useState([]);
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const token = localStorage.getItem('token');
@@ -66,6 +68,7 @@ const UserPortal = () => {
         type: emergencyType,
         lat: location.lat,
         lng: location.lng,
+        image_data: emergencyImage
       }, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -129,6 +132,45 @@ const UserPortal = () => {
                     <MapPin size={20} />
                   </button>
                 </div>
+              </div>
+
+              <div className="input-group">
+                <label>Upload Emergency Image</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="input-field"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                      const dataUrl = reader.result;
+                      // preview immediately
+                      setEmergencyImagePreview(dataUrl);
+                      try {
+                        const res = await axios.post(`${API}/api/uploads/temp-image`, { image_data: dataUrl }, {
+                          headers: { Authorization: `Bearer ${token}` }
+                        });
+                        setEmergencyImage(res.data.url);
+                      } catch (err) {
+                        console.error('Image upload failed', err);
+                        alert('Image upload failed. Please try again.');
+                        setEmergencyImage(null);
+                        setEmergencyImagePreview(null);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+                {emergencyImagePreview && (
+                  <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <img src={emergencyImagePreview} alt="Emergency preview" style={{ width: '100%', maxHeight: '220px', objectFit: 'cover', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)' }} />
+                    <button type="button" className="btn btn-outline" style={{ width: 'fit-content' }} onClick={() => { setEmergencyImage(null); setEmergencyImagePreview(null); }}>
+                      Remove Image
+                    </button>
+                  </div>
+                )}
               </div>
               
               <button type="submit" className="btn btn-primary sos-btn" style={{ width: '100%', marginTop: '20px', padding: '16px', fontSize: '1.2rem' }}>

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS emergencies (
     status ENUM('pending', 'assigned', 'picked_up', 'dropped_off', 'admitted', 'resolved') DEFAULT 'pending',
     driver_id INT,
     hospital_id INT,
+    emergency_image LONGTEXT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     resolved_at TIMESTAMP NULL,
     FOREIGN KEY (user_id) REFERENCES users(id),
