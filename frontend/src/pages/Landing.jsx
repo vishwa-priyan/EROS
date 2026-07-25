@@ -80,41 +80,43 @@ const Landing = () => {
     window.open(target, '_blank', 'noopener,noreferrer');
   };
 
-  const updateMockStats = () => {
-    setStats((prevStats) => prevStats.map((stat) => {
-      if (stat.label === 'Emergencies Handled') return { ...stat, value: stat.value + Math.floor(Math.random() * 3) };
-      if (stat.label === 'Avg Response Time') {
-        const next = Math.max(180, Math.min(420, stat.value + (Math.random() > 0.5 ? 1 : -1)));
-        return { ...stat, value: next };
-      }
-      if (stat.label === 'Active Ambulances') return { ...stat, value: Math.max(220, Math.min(320, stat.value + (Math.random() > 0.5 ? 1 : -1))) };
-      if (stat.label === 'Hospitals Connected') return { ...stat, value: Math.max(40, Math.min(50, stat.value + (Math.random() > 0.7 ? 1 : 0))) };
-      return stat;
-    }));
+  const fetchPublicStats = async () => {
+    setIsFetching(true);
+    try {
+      const res = await axios.get(`${API}/api/public/stats`);
+      const data = res.data || {};
+      setStats((prev) => prev.map((stat) => {
+        if (stat.label === 'Emergencies Handled') return { ...stat, value: data.total_emergencies ?? 0 };
+        if (stat.label === 'Avg Response Time') return { ...stat, value: data.average_response_time ?? 0 };
+        if (stat.label === 'Active Ambulances') return { ...stat, value: data.total_ambulances ?? 0 };
+        if (stat.label === 'Hospitals Connected') return { ...stat, value: data.hospitals_connected ?? 0 };
+        return stat;
+      }));
+    } catch (err) {
+      console.error('Failed to fetch public stats:', err);
+    } finally {
+      setIsFetching(false);
+    }
   };
 
   useEffect(() => {
     socket.connect();
-    if (token && user && user.role === 'admin') {
-      fetchAdminStats();
-      socket.on('admin_emergency_update', fetchAdminStats);
-      socket.on('driver_status_changed', fetchAdminStats);
-      socket.on('hospital_inventory_update', fetchAdminStats);
-    }
+    fetchPublicStats();
+
+    // Listen for live database updates to refresh stats instantly
+    socket.on('admin_emergency_update', fetchPublicStats);
+    socket.on('driver_status_changed', fetchPublicStats);
+    socket.on('hospital_inventory_update', fetchPublicStats);
 
     const interval = setInterval(() => {
-      if (token && user && user.role === 'admin') {
-        fetchAdminStats();
-      } else {
-        updateMockStats();
-      }
+      fetchPublicStats();
     }, 8000);
 
     return () => {
       clearInterval(interval);
-      socket.off('admin_emergency_update', fetchAdminStats);
-      socket.off('driver_status_changed', fetchAdminStats);
-      socket.off('hospital_inventory_update', fetchAdminStats);
+      socket.off('admin_emergency_update', fetchPublicStats);
+      socket.off('driver_status_changed', fetchPublicStats);
+      socket.off('hospital_inventory_update', fetchPublicStats);
       socket.disconnect();
     };
   }, []);
@@ -137,29 +139,12 @@ const Landing = () => {
 
   const statsSectionTitle = isFetching ? 'Live Performance Overview' : 'System-Wide Performance';
 
-  const fetchAdminStats = async () => {
-    if (!token) return;
-    setIsFetching(true);
-    try {
-      const res = await axios.get(`${API}/api/admin/stats`, { headers: { Authorization: `Bearer ${token}` } });
-      const data = res.data || {};
-      setStats((prev) => prev.map((stat) => {
-        if (stat.label === 'Emergencies Handled') return { ...stat, value: data.total_emergencies ?? stat.value };
-        if (stat.label === 'Avg Response Time') return { ...stat, value: data.avg_response_time ?? stat.value };
-        if (stat.label === 'Active Ambulances') return { ...stat, value: data.active_drivers ?? stat.value };
-        if (stat.label === 'Hospitals Connected') return { ...stat, value: data.hospitals_connected ?? data.available_beds ?? stat.value };
-        return stat;
-      }));
-    } catch (err) {
-      console.error('Failed to fetch admin stats:', err);
-    } finally {
-      setIsFetching(false);
-    }
-  };
-
   const formatStatValue = (stat) => {
     const v = stat.value || 0;
-    if (stat.label === 'Avg Response Time') return `${v}s`;
+    if (stat.label === 'Avg Response Time') {
+      if (v === 0) return '0 mins';
+      return `${(v / 60).toFixed(1)} mins`;
+    }
     if (v >= 1000000) return `${(v / 1000000).toFixed(1)}M`;
     if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
     return v;

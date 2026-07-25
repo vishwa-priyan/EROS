@@ -375,3 +375,90 @@ select.input-field {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255,255,255,0.25);
 }
+
+/* Custom Leaflet Map and Markers */
+.pulse-marker-wrapper {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pulse-marker-center {
+  width: 10px;
+  height: 10px;
+  background-color: var(--accent-primary);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--accent-primary);
+  z-index: 2;
+}
+
+.pulse-marker-ring {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--accent-primary);
+  border-radius: 50%;
+  animation: marker-pulse 1.8s infinite ease-out;
+  opacity: 0;
+  z-index: 1;
+}
+
+@keyframes marker-pulse {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+.ambulance-marker {
+  font-size: 24px;
+  line-height: 1;
+  text-align: center;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+  animation: marker-bounce 2s infinite;
+}
+
+@keyframes marker-bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+/* Hide default leaflet-routing-machine panel instructions */
+.leaflet-routing-container {
+  display: none !important;
+}
+
+/* Customize Leaflet Control Buttons for Dark Mode */
+.leaflet-bar {
+  border: 1px solid var(--border-color) !important;
+  box-shadow: none !important;
+  background: #1a1d24 !important;
+}
+
+.leaflet-bar a {
+  background-color: #1a1d24 !important;
+  color: var(--text-primary) !important;
+  border-bottom: 1px solid var(--border-color) !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: #2b303c !important;
+  color: var(--text-primary) !important;
+}
+
+.leaflet-bar a.leaflet-disabled {
+  background-color: #12141a !important;
+  color: var(--text-secondary) !important;
+}
+
